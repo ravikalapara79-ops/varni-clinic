@@ -70,6 +70,14 @@ export async function POST(request: Request) {
       }
       const { data: pubData } = supabase.storage.from("clinic-media").getPublicUrl(fileName);
       publicUrl = pubData.publicUrl;
+    } else if (process.env.VERCEL === "1") {
+      return NextResponse.json(
+        {
+          error:
+            "Photo uploads on Vercel require Supabase Storage. Please connect Supabase environment variables first.",
+        },
+        { status: 400 }
+      );
     } else {
       const uploadDir = path.join(process.cwd(), "public", "uploads");
       await fs.mkdir(uploadDir, { recursive: true });

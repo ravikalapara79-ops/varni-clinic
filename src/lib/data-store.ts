@@ -20,40 +20,62 @@ import type {
   PublicClinicPayload,
 } from "@/types/clinic";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR =
+  process.env.VERCEL === "1"
+    ? path.join("/tmp", "varni-clinic-data")
+    : path.join(process.cwd(), ".data");
 const STORE_FILE = path.join(DATA_DIR, "clinic-store.json");
+
+const globalForStore = globalThis as unknown as {
+  __varniClinicMemoryStore?: ClinicStoreData;
+};
 
 function cloneDefault(): ClinicStoreData {
   return structuredClone(DEFAULT_CLINIC_STORE);
 }
 
+function mergeWithDefaults(parsed: Partial<ClinicStoreData>): ClinicStoreData {
+  const defaults = cloneDefault();
+  return {
+    settings: parsed.settings ? { ...defaults.settings, ...parsed.settings } : defaults.settings,
+    fees: Array.isArray(parsed.fees) && parsed.fees.length ? parsed.fees : defaults.fees,
+    services: Array.isArray(parsed.services) ? parsed.services : defaults.services,
+    articles: Array.isArray(parsed.articles) ? parsed.articles : defaults.articles,
+    testimonials: Array.isArray(parsed.testimonials) ? parsed.testimonials : defaults.testimonials,
+    media: Array.isArray(parsed.media) ? parsed.media : defaults.media,
+    appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
+    labEnquiries: Array.isArray(parsed.labEnquiries) ? parsed.labEnquiries : [],
+  };
+}
+
 async function readLocalStore(): Promise<ClinicStoreData> {
   try {
     const raw = await fs.readFile(STORE_FILE, "utf8");
-    const parsed = JSON.parse(raw) as Partial<ClinicStoreData>;
-    const defaults = cloneDefault();
-    return {
-      settings: parsed.settings ? { ...defaults.settings, ...parsed.settings } : defaults.settings,
-      fees: Array.isArray(parsed.fees) && parsed.fees.length ? parsed.fees : defaults.fees,
-      services: Array.isArray(parsed.services) ? parsed.services : defaults.services,
-      articles: Array.isArray(parsed.articles) ? parsed.articles : defaults.articles,
-      testimonials: Array.isArray(parsed.testimonials) ? parsed.testimonials : defaults.testimonials,
-      media: Array.isArray(parsed.media) ? parsed.media : defaults.media,
-      appointments: Array.isArray(parsed.appointments) ? parsed.appointments : [],
-      labEnquiries: Array.isArray(parsed.labEnquiries) ? parsed.labEnquiries : [],
-    };
+    const merged = mergeWithDefaults(JSON.parse(raw) as Partial<ClinicStoreData>);
+    globalForStore.__varniClinicMemoryStore = merged;
+    return merged;
   } catch {
+    if (globalForStore.__varniClinicMemoryStore) {
+      return globalForStore.__varniClinicMemoryStore;
+    }
     const initial = cloneDefault();
+    globalForStore.__varniClinicMemoryStore = initial;
+    // Best-effort persist; never crash SSR on read-only serverless filesystems
     await writeLocalStore(initial);
     return initial;
   }
 }
 
 async function writeLocalStore(store: ClinicStoreData): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
-  await fs.writeFile(tmpFile, JSON.stringify(store, null, 2), "utf8");
-  await fs.rename(tmpFile, STORE_FILE);
+  globalForStore.__varniClinicMemoryStore = store;
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmpFile = `${STORE_FILE}.${process.pid}.tmp`;
+    await fs.writeFile(tmpFile, JSON.stringify(store, null, 2), "utf8");
+    await fs.rename(tmpFile, STORE_FILE);
+  } catch {
+    // Serverless/read-only filesystem fallback — keep state in memory for current instance
+  }
 }
 
 function generateRefCode(prefix: "VC" | "VL"): string {
