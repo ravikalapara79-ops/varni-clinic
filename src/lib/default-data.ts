@@ -1,7 +1,7 @@
 import type { ClinicStoreData } from "@/types/clinic";
 
-const initialPhoneDisplay = process.env.NEXT_PUBLIC_CLINIC_PHONE || "";
-const initialWhatsapp = process.env.NEXT_PUBLIC_CLINIC_WHATSAPP || "";
+const initialPhoneDisplay = process.env.NEXT_PUBLIC_CLINIC_PHONE || "+91 70461 13879";
+const initialWhatsapp = process.env.NEXT_PUBLIC_CLINIC_WHATSAPP || "917046113879";
 
 export const DEFAULT_CLINIC_STORE: ClinicStoreData = {
   settings: {
